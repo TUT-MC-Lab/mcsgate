@@ -1,0 +1,36 @@
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+// 当前网络下 NeoForged Maven / Maven Central 较慢或不可达。
+// 用法：./gradlew build --init-script gradle/mirrors.init.gradle
+// 仅重定向远程 Maven 仓库，不改变项目依赖坐标或构建产物。
+
+def mirrorAfter = [
+        'https://maven.neoforged.net/releases'  : 'https://neoforged.forgecdn.net/releases',
+        'https://maven.neoforged.net/mojang-meta': 'https://neoforged.forgecdn.net/mojang-meta',
+        'https://repo.maven.apache.org/maven2'  : 'https://maven.aliyun.com/repository/public',
+        'https://repo1.maven.org/maven2'        : 'https://maven.aliyun.com/repository/public',
+        'https://plugins.gradle.org/m2'         : 'https://maven.aliyun.com/repository/gradle-plugin',
+]
+
+def rewriteRepositories = { repositories, label ->
+    repositories.whenObjectAdded { repo ->
+        if (repo instanceof MavenArtifactRepository) {
+            def original = repo.url.toString().replaceAll('/+$', '')
+            def target = mirrorAfter[original]
+            if (target != null) {
+                repo.url = new URI(target)
+                println "MIRROR [${label}] ${original} -> ${target}"
+            }
+        }
+    }
+}
+
+beforeSettings { settings ->
+    rewriteRepositories(settings.pluginManagement.repositories, 'settings.pluginManagement')
+    rewriteRepositories(settings.dependencyResolutionManagement.repositories, 'settings.dependencyResolutionManagement')
+}
+
+gradle.beforeProject { project ->
+    rewriteRepositories(project.repositories, project.path)
+    rewriteRepositories(project.buildscript.repositories, "${project.path} (buildscript)")
+}

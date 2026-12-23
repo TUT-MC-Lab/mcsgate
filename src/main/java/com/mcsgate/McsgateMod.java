@@ -5,6 +5,7 @@ import com.mcsgate.auth.AuthService;
 import com.mcsgate.auth.AuthEventHandler;
 import com.mcsgate.config.Config;
 import com.mcsgate.events.GameEventCollector;
+import com.mcsgate.net.McsgateNetwork;
 import com.mcsgate.storage.UserStore;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.bus.api.IEventBus;
@@ -41,14 +42,17 @@ public class McsgateMod {
         this.eventCollector = GameEventCollector.get(); // 全局单例：AuthEventHandler 等也经 get() 取，避免多实例分裂
 
         modEventBus.addListener(this::commonSetup);
+        modEventBus.addListener(McsgateNetwork::registerPayloads);
+        modEventBus.addListener(McsgateNetwork::registerConfigurationTasks);
 
-        // 游戏侧事件（认证冻结、事件采集、生命周期）注册到 NeoForge 总线
+        // 游戏侧事件（进退服/聊天、事件采集、生命周期）注册到 NeoForge 总线
         AuthEventHandler authHandler = new AuthEventHandler(authService);
         NeoForge.EVENT_BUS.register(authHandler);
         NeoForge.EVENT_BUS.addListener(authHandler::registerCommands);
         NeoForge.EVENT_BUS.register(eventCollector);
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(McsgateNetwork::onServerTick);
 
         LOGGER.info("MCSGate loaded");
     }
@@ -86,5 +90,13 @@ public class McsgateMod {
 
     public static McsgateMod get() {
         return instance;
+    }
+
+    public AuthService authService() {
+        return authService;
+    }
+
+    public UserStore userStore() {
+        return userStore;
     }
 }

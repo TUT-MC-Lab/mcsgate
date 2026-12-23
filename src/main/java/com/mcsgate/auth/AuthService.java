@@ -83,80 +83,21 @@ public class AuthService {
         users.put(u);
     }
 
-    // ---------- 游戏内会话（主线程调用） ----------
+    /** 进服前认证用：按游戏名查找账号 */
+    public User findUser(String name) {
+        return users.get(name);
+    }
 
-    /** 玩家进服：建立冻结状态并提示 */
-    public void onPlayerJoin(ServerPlayer player) {
-        UUID id = player.getUUID();
-        String name = player.getGameProfile().getName();
+    /** 进服前认证成功：更新登录记录（此阶段还没有 ServerPlayer） */
+    public void recordLogin(String name, String ip) {
         User u = users.get(name);
-        boolean registered = u != null;
-        if (!registered && (cfg == null || !cfg.allowInGameRegister)) {
-            player.connection.disconnect(Component.literal(
-                    "§e[MCSGate]§r 该用户名未注册，请先使用 mcsctl 注册后再进服。"));
-            return;
-        }
-        MinecraftServer server = player.level().getServer();
-        LoginState st = new LoginState(id, name,
-                registered ? LoginState.Status.WAITING_LOGIN : LoginState.Status.WAITING_REGISTER,
-                player.blockPosition(), player.getYRot(), player.getXRot(),
-                server != null ? server.getTickCount() : 0);
-        LoginState.PENDING.put(id, st);
-        if (u != null && u.banned) {
-            player.connection.disconnect(Component.literal(
-                    "§e[MCSGate]§r 你已被封禁" + (u.banReason.isEmpty() ? "" : "：" + u.banReason)));
-            LoginState.PENDING.remove(id);
-            return;
-        }
-        long timeout = cfg != null ? cfg.loginTimeoutSeconds : 60;
-        player.sendSystemMessage(Component.literal(
-                "§e[MCSGate]§r " + (registered ? "请输入 §f/login <密码>§r 登录（"
-                        + timeout + " 秒内，" + (cfg != null ? cfg.maxLoginAttempts : 3) + " 次机会）"
-                        : "请输入 §f/register <密码>§r 注册（" + timeout + " 秒内）")));
-    }
-
-    /** 登录/注册成功：解除冻结 */
-    public void completeAuth(ServerPlayer player) {
-        LoginState.PENDING.remove(player.getUUID());
-        User u = users.get(player.getGameProfile().getName());
-        if (u != null) {
-            u.lastLoginAt = System.currentTimeMillis() / 1000;
-            var ip = player.getIpAddress();
-            if (ip != null) u.lastLoginIp = ip;
-            users.put(u);
-        }
-        player.sendSystemMessage(Component.literal("§a[MCSGate]§r 登录成功，欢迎！"));
-    }
-
-    /** 认证失败一次；达到上限踢出。返回是否已踢出 */
-    public boolean failAttempt(ServerPlayer player, LoginState st) {
-        st.failedAttempts++;
-        int max = cfg != null ? cfg.maxLoginAttempts : 3;
-        if (st.failedAttempts >= max) {
-            kick(player, "密码错误次数过多");
-            return true;
-        }
-        player.sendSystemMessage(Component.literal(
-                "§c[MCSGate]§r 密码错误，剩余机会 " + (max - st.failedAttempts) + " 次"));
-        return false;
-    }
-
-    /** 超时检查（每秒由 AuthEventHandler 调用，主线程） */
-    public void checkTimeouts(MinecraftServer server) {
-        if (cfg == null) return;
-        long nowTick = server.getTickCount();
-        long timeoutTicks = cfg.loginTimeoutSeconds * 20L;
-        for (LoginState st : LoginState.PENDING.values()) {
-            if (nowTick - st.joinedAtTick > timeoutTicks) {
-                ServerPlayer p = server.getPlayerList().getPlayer(st.playerId);
-                if (p != null) kick(p, "登录超时");
-                LoginState.PENDING.remove(st.playerId);
-            }
-        }
+        if (u == null) return;
+        u.lastLoginAt = System.currentTimeMillis() / 1000;
+        if (ip != null) u.lastLoginIp = ip;
+        users.put(u);
     }
 
     public void kick(ServerPlayer player, String reason) {
-        LoginState.PENDING.remove(player.getUUID());
         player.connection.disconnect(Component.literal("§e[MCSGate]§r " + reason));
     }
 
