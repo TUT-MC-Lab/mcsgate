@@ -8,10 +8,12 @@ import com.mcsgate.events.GameEventCollector;
 import com.mcsgate.net.McsgateNetwork;
 import com.mcsgate.storage.UserStore;
 import net.minecraft.server.MinecraftServer;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -42,7 +44,16 @@ public class McsgateMod {
         this.eventCollector = GameEventCollector.get(); // 全局单例：AuthEventHandler 等也经 get() 取，避免多实例分裂
 
         modEventBus.addListener(this::commonSetup);
+        // 客户端仍需响应独立服发来的登录请求，但内置服（含开放到局域网）不发起认证。
         modEventBus.addListener(McsgateNetwork::registerPayloads);
+        if (FMLEnvironment.dist == Dist.DEDICATED_SERVER) {
+            registerDedicatedServerHandlers(modEventBus);
+        }
+
+        LOGGER.info("MCSGate loaded");
+    }
+
+    private void registerDedicatedServerHandlers(IEventBus modEventBus) {
         modEventBus.addListener(McsgateNetwork::registerConfigurationTasks);
 
         // 游戏侧事件（进退服/聊天、事件采集、生命周期）注册到 NeoForge 总线
@@ -53,8 +64,6 @@ public class McsgateMod {
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
         NeoForge.EVENT_BUS.addListener(McsgateNetwork::onServerTick);
-
-        LOGGER.info("MCSGate loaded");
     }
 
     private void commonSetup(FMLCommonSetupEvent event) {
