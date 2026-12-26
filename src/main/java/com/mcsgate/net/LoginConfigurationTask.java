@@ -93,6 +93,10 @@ public final class LoginConfigurationTask implements ICustomConfigurationTask {
 
     private void handle(LoginResponsePayload payload, IPayloadContext context) {
         if (finished) return;
+        if (System.nanoTime() - deadlineNanos >= 0) {
+            disconnect("登录超时。");
+            return;
+        }
         if (payload.cancel()) {
             disconnect("已取消登录。");
             return;
@@ -109,7 +113,7 @@ public final class LoginConfigurationTask implements ICustomConfigurationTask {
             return;
         }
 
-        boolean ok = PasswordHash.verifyProof(user.passwordHash, nonce, username, payload.proof());
+        boolean ok = auth.reconnects.authenticate(username, user.passwordHash, nonce, payload.proof(), context.connection());
         if (ok) {
             finished = true;
             PENDING.remove(listener);
@@ -141,6 +145,7 @@ public final class LoginConfigurationTask implements ICustomConfigurationTask {
 
     /** 每个服务端 tick 由 McsgateNetwork 调用；逐秒检查连接期登录超时。 */
     static void tick() {
+        McsgateMod.get().authService().reconnects.prune();
         if (PENDING.isEmpty()) return;
         long now = System.nanoTime();
         for (LoginConfigurationTask task : List.copyOf(PENDING.values())) {

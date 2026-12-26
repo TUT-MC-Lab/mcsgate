@@ -2,7 +2,6 @@ package com.mcsgate.client;
 
 import com.mcsgate.auth.PasswordHash;
 import com.mcsgate.net.LoginRequestPayload;
-import com.mcsgate.net.LoginResponsePayload;
 import com.mcsgate.net.LoginResultPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -124,7 +123,7 @@ public final class McsgateLoginScreen extends Screen {
                             this.setFocused(this.passwordEdit);
                             return;
                         }
-                        ClientLoginBridge.send(new LoginResponsePayload(false, proof));
+                        ClientLoginBridge.send(this, proof);
                     });
                 });
     }

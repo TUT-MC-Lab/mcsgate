@@ -73,3 +73,18 @@ tasks.register('copyToServer', Copy) {
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
+
+// 独立运行重连断言，无需启动游戏或等待一小时。
+tasks.register('reconnectCheck', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.output + sourceSets.main.output
+    mainClass = 'com.mcsgate.auth.ReconnectCheck'
+    enableAssertions = true
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+tasks.named('test') {
+    exclude 'com/mcsgate/auth/ReconnectCheck.class'
+}
+tasks.named('check') {
+    dependsOn 'reconnectCheck'
+}

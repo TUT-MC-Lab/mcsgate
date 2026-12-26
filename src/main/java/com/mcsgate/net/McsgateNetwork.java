@@ -52,7 +52,7 @@ public final class McsgateNetwork {
 
     private static void handleLoginResult(LoginResultPayload payload, IPayloadContext context) {
         if (FMLEnvironment.dist == Dist.CLIENT) {
-            com.mcsgate.client.ClientLoginBridge.handleResult(payload);
+            com.mcsgate.client.ClientLoginBridge.handleResult(payload, context);
         }
     }
 }

@@ -52,9 +52,25 @@ public final class PasswordHash {
      * 客户端计算登录证明：用密码和服务器下发的盐做 PBKDF2，得到与存储哈希一致的密钥，
      * 再对 nonce + 用户名做 HMAC-SHA256。密码本身不经过网络。
      */
-    public static String proof(String password, int iterations, byte[] salt, byte[] nonce, String username) {
+    public record LoginProof(String response, byte[] nextKey) {}
+
+    public static LoginProof proof(String password, int iterations, byte[] salt, byte[] nonce, String username) {
         byte[] key = pbkdf2(password.toCharArray(), salt, iterations);
-        return Base64.getEncoder().encodeToString(proofBytes(key, nonce, username));
+        return new LoginProof(Base64.getEncoder().encodeToString(proofBytes(key, nonce, username)),
+                nextKey(key, nonce, username));
+    }
+
+    public static LoginProof resume(byte[] key, byte[] nonce, String username) {
+        return new LoginProof("resume:" + Base64.getEncoder().encodeToString(proofBytes(key, nonce, username)),
+                nextKey(key, nonce, username));
+    }
+
+    static byte[] firstKey(String stored, byte[] nonce, String username) {
+        return nextKey(parse(stored).key(), nonce, username);
+    }
+
+    private static byte[] nextKey(byte[] key, byte[] nonce, String username) {
+        return mac(key, nonce, username, "mcsgate-reconnect-key-v1");
     }
 
     /** 服务端用存储的密码哈希校验客户端证明。 */
@@ -82,12 +98,16 @@ public final class PasswordHash {
     }
 
     private static byte[] proofBytes(byte[] key, byte[] nonce, String username) {
+        return mac(key, nonce, username, "mcsgate-login-v1");
+    }
+
+    private static byte[] mac(byte[] key, byte[] nonce, String username, String purpose) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(key, "HmacSHA256"));
             mac.update(nonce);
             mac.update((byte) 0);
-            mac.update("mcsgate-login-v1".getBytes(StandardCharsets.UTF_8));
+            mac.update(purpose.getBytes(StandardCharsets.UTF_8));
             mac.update((byte) 0);
             mac.update(username.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8));
             return mac.doFinal();

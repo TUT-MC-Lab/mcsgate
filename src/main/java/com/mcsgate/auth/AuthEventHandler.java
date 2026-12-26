@@ -53,6 +53,7 @@ public class AuthEventHandler {
     @SubscribeEvent
     public void onPlayerLeave(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer sp) {
+            if (sp.connection != null) auth.reconnects.leave(nameOf(sp), sp.connection.getConnection());
             GameEventCollector.get().pushLeave(nameOf(sp));
         }
     }

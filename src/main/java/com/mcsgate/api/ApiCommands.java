@@ -389,6 +389,7 @@ public final class ApiCommands {
             return;
         }
         // 在线则踢出
+        s.server().auth().reconnects.revoke(removed.name);
         onMainThread(s, () -> s.server().auth().kickByName(s.server().server(), removed.name, "账号已被删除"));
         ok(s, id, Map.of("deleted", removed.name));
     }
@@ -417,6 +418,7 @@ public final class ApiCommands {
         u.banReason = ban ? (reason == null || reason.isEmpty() ? "已被封禁" : reason) : "";
         s.server().users().put(u);
         if (ban) {
+            s.server().auth().reconnects.revoke(u.name);
             onMainThread(s, () -> s.server().auth().kickByName(s.server().server(), u.name, u.banReason));
         }
         ok(s, id, Map.of("user", u.name, "banned", ban));
@@ -466,6 +468,7 @@ public final class ApiCommands {
         u.nameLower = newName.toLowerCase();
         s.server().users().rename(oldName, u);
         // 在线则踢出（离线认证按名字匹配，改名后必须用新名重登）
+        s.server().auth().reconnects.revoke(oldDisplay);
         onMainThread(s, () -> s.server().auth().kickByName(s.server().server(), oldDisplay, "账号已改名为 " + newName + "，请用新名字重新登录"));
         ok(s, id, Map.of("old", oldDisplay, "new", newName));
     }

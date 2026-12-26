@@ -93,6 +93,7 @@ public class McsgateMod {
             apiServer.stop();
             apiServer = null;
         }
+        authService.reconnects.clear();
         userStore.save();
         LOGGER.info("MCSGate stopped");
     }

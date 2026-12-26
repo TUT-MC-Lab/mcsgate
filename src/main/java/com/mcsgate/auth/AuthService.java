@@ -14,6 +14,8 @@ import java.util.UUID;
  * 所有涉及 MinecraftServer/ServerPlayer 的方法必须在主线程调用（API 层用 server.execute 包裹）。
  */
 public class AuthService {
+    public final ReconnectSessions<net.minecraft.network.Connection> reconnects =
+            new ReconnectSessions<>(System::nanoTime);
     private final UserStore users;
     private Config cfg;
 
@@ -80,6 +82,7 @@ public class AuthService {
         User u = users.get(name);
         if (u == null) throw new IllegalArgumentException("user not found");
         u.passwordHash = PasswordHash.hash(newPassword);
+        reconnects.revoke(u.name);
         users.put(u);
     }
 

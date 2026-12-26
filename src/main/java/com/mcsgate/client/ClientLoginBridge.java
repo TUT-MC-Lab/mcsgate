@@ -1,6 +1,12 @@
 package com.mcsgate.client;
 
 import com.mcsgate.McsgateMod;
+import com.mcsgate.auth.PasswordHash;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.prefs.Preferences;
 import com.mcsgate.net.LoginRequestPayload;
 import com.mcsgate.net.LoginResponsePayload;
 import com.mcsgate.net.LoginResultPayload;
@@ -12,28 +18,68 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 public final class ClientLoginBridge {
     private static IPayloadContext loginContext;
     private static McsgateLoginScreen loginScreen;
+    private static LoginRequestPayload request;
+    private static String cacheId;
+    private static byte[] pendingKey;
 
     private ClientLoginBridge() {}
 
     public static void handleRequest(LoginRequestPayload payload, IPayloadContext context) {
+        clear();
         loginContext = context;
-        McsgateLoginScreen screen = new McsgateLoginScreen(payload);
+        request = payload;
+        var server = Minecraft.getInstance().getCurrentServer();
+        String address = server == null ? context.connection().getRemoteAddress().toString() : server.ip;
+        String scope = address + "\n" + payload.username().toLowerCase(Locale.ROOT) + "\n" + payload.salt();
+        cacheId = UUID.nameUUIDFromBytes(scope.getBytes(StandardCharsets.UTF_8)).toString();
+        try {
+            byte[] key = cache().getByteArray(cacheId, null);
+            if (key != null && key.length == PasswordHash.KEY_LEN) {
+                byte[] nonce = Base64.getDecoder().decode(payload.nonce());
+                send(null, PasswordHash.resume(key, nonce, payload.username()));
+                return;
+            }
+        } catch (RuntimeException e) {
+            McsgateMod.LOGGER.warn("无法读取重连凭据，使用密码登录");
+        }
+        showPassword();
+    }
+
+    private static Preferences cache() {
+        return Preferences.userRoot().node("com/mcsgate/reconnect");
+    }
+
+    private static void showPassword() {
+        McsgateLoginScreen screen = new McsgateLoginScreen(request);
         loginScreen = screen;
         Minecraft.getInstance().setScreen(screen);
     }
 
-    public static void handleResult(LoginResultPayload payload) {
+    public static void handleResult(LoginResultPayload payload, IPayloadContext context) {
+        if (loginContext == null || loginContext.connection() != context.connection() || pendingKey == null) return;
+        try {
+            if (payload.success()) cache().putByteArray(cacheId, pendingKey);
+            else if (loginScreen == null) cache().remove(cacheId);
+        } catch (RuntimeException e) {
+            McsgateMod.LOGGER.warn("无法更新重连凭据");
+        }
+        pendingKey = null;
+        if (!payload.success() && loginScreen == null) {
+            showPassword();
+            return;
+        }
         McsgateLoginScreen screen = loginScreen;
         if (screen != null && Minecraft.getInstance().screen == screen) {
             screen.onResult(payload);
         }
     }
 
-    static void send(LoginResponsePayload payload) {
+    static void send(McsgateLoginScreen source, PasswordHash.LoginProof proof) {
         IPayloadContext context = loginContext;
-        if (context == null) return;
+        if (context == null || source != loginScreen) return;
+        pendingKey = proof.nextKey();
         try {
-            context.reply(payload);
+            context.reply(new LoginResponsePayload(false, proof.response()));
         } catch (RuntimeException e) {
             McsgateMod.LOGGER.warn("发送 MCSGate 登录响应失败", e);
         }
@@ -47,8 +93,7 @@ public final class ClientLoginBridge {
      */
     static void cancel() {
         IPayloadContext context = loginContext;
-        loginContext = null;
-        loginScreen = null;
+        clear();
         if (context == null) return;
         try {
             context.reply(new LoginResponsePayload(true, ""));
@@ -67,5 +112,8 @@ public final class ClientLoginBridge {
     public static void clear() {
         loginContext = null;
         loginScreen = null;
+        request = null;
+        cacheId = null;
+        pendingKey = null;
     }
 }
