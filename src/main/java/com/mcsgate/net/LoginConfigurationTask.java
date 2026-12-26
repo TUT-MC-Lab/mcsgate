@@ -25,7 +25,7 @@ import java.util.function.Consumer;
  *
  * <p>玩家完成 vanilla / NeoForge 登录握手后、收到 JoinWorld 之前，服务端发送一次性挑战，
  * 客户端弹出只输入密码的界面并回复密码证明。校验通过后才放行玩家进入世界；未注册、
- * 封禁、密码错误次数过多、超时或取消都会在进入世界前断开。</p>
+ * 封禁、超时或取消都会在进入世界前断开。密码错误不限制次数，只提示重试。</p>
  */
 public final class LoginConfigurationTask implements ICustomConfigurationTask {
     public static final ConfigurationTask.Type TYPE = new ConfigurationTask.Type("mcsgate:login");
@@ -36,8 +36,6 @@ public final class LoginConfigurationTask implements ICustomConfigurationTask {
     private final ServerConfigurationPacketListenerImpl listener;
     private final String username;
     private final byte[] nonce = new byte[32];
-    private int maxAttempts = 3;
-    private int failedAttempts;
     private long deadlineNanos;
     private boolean finished;
 
@@ -73,7 +71,6 @@ public final class LoginConfigurationTask implements ICustomConfigurationTask {
             return;
         }
 
-        maxAttempts = Math.max(1, auth.config().maxLoginAttempts);
         long timeoutSeconds = Math.max(1, auth.config().loginTimeoutSeconds);
         deadlineNanos = System.nanoTime() + timeoutSeconds * 1_000_000_000L;
         PENDING.put(listener, this);
@@ -123,13 +120,7 @@ public final class LoginConfigurationTask implements ICustomConfigurationTask {
             return;
         }
 
-        failedAttempts++;
-        if (failedAttempts >= maxAttempts) {
-            disconnect("密码错误次数过多。");
-        } else {
-            context.reply(new LoginResultPayload(false,
-                    "密码错误，剩余 " + (maxAttempts - failedAttempts) + " 次机会。"));
-        }
+        context.reply(new LoginResultPayload(false, "密码错误，请重试。"));
     }
 
     private void disconnect(String reason) {
@@ -153,7 +144,12 @@ public final class LoginConfigurationTask implements ICustomConfigurationTask {
         if (PENDING.isEmpty()) return;
         long now = System.nanoTime();
         for (LoginConfigurationTask task : List.copyOf(PENDING.values())) {
-            if (!task.finished && now >= task.deadlineNanos) {
+            if (task.finished) continue;
+            if (!task.listener.getConnection().isConnected()) {
+                // 客户端已经断开（例如在验证中取消后本地断开），立即释放任务，避免等到超时。
+                task.finished = true;
+                PENDING.remove(task.listener);
+            } else if (now >= task.deadlineNanos) {
                 task.disconnect("登录超时。");
             }
         }

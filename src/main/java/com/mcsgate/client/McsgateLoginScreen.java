@@ -4,6 +4,7 @@ import com.mcsgate.auth.PasswordHash;
 import com.mcsgate.net.LoginRequestPayload;
 import com.mcsgate.net.LoginResponsePayload;
 import com.mcsgate.net.LoginResultPayload;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -13,6 +14,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 
 import java.util.Base64;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 进服前登录界面：只要求输入密码。
@@ -28,6 +30,7 @@ public final class McsgateLoginScreen extends Screen {
     private boolean waiting;
     private boolean success;
     private boolean cancelRequested;
+    private int proofRequestId;
     private String message = "请输入密码完成 MCSGate 登录。";
     private int formLeft;
     private int fieldY;
@@ -77,7 +80,7 @@ public final class McsgateLoginScreen extends Screen {
             this.loginButton.active = canEdit && !this.passwordEdit.getValue().isEmpty();
         }
         if (this.cancelButton != null) {
-            this.cancelButton.active = !success && !waiting && !cancelRequested;
+            this.cancelButton.active = !success && !cancelRequested;
         }
     }
 
@@ -99,30 +102,45 @@ public final class McsgateLoginScreen extends Screen {
             return;
         }
 
-        String proof;
-        try {
-            proof = PasswordHash.proof(password, request.iterations(), salt, nonce, request.username());
-        } catch (RuntimeException e) {
-            message = "无法计算登录证明，请重试。";
-            return;
-        }
-
         this.passwordEdit.setValue("");
         waiting = true;
         message = "正在验证……";
         updateControls();
-        ClientLoginBridge.send(new LoginResponsePayload(false, proof));
+        final int requestId = ++proofRequestId;
+        final String typedPassword = password;
+        // PBKDF2 放到后台线程，避免 210k 次迭代阻塞客户端渲染线程，也让验证中仍能响应取消。
+        CompletableFuture.supplyAsync(() ->
+                        PasswordHash.proof(typedPassword, request.iterations(), salt, nonce, request.username()))
+                .whenComplete((proof, error) -> {
+                    Minecraft minecraft = Minecraft.getInstance();
+                    if (minecraft == null) return;
+                    minecraft.execute(() -> {
+                        if (requestId != proofRequestId || cancelRequested || success || !waiting) return;
+                        if (error != null) {
+                            waiting = false;
+                            message = "无法计算登录证明，请重试。";
+                            updateControls();
+                            this.passwordEdit.setEditable(true);
+                            this.setFocused(this.passwordEdit);
+                            return;
+                        }
+                        ClientLoginBridge.send(new LoginResponsePayload(false, proof));
+                    });
+                });
     }
 
     private void cancel() {
-        if (success || cancelRequested || waiting) return;
+        if (success || cancelRequested) return;
         cancelRequested = true;
+        waiting = false;
+        proofRequestId++;
         message = "正在取消登录……";
         updateControls();
-        ClientLoginBridge.send(new LoginResponsePayload(true, ""));
+        ClientLoginBridge.cancel();
     }
 
     void onResult(LoginResultPayload result) {
+        if (cancelRequested) return;
         waiting = false;
         if (result.success()) {
             success = true;
